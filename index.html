@@ -6647,6 +6647,7 @@
                     
                     <div class="guild-section">
                         <div class="guild-section-title">💸 Deposit Resources</div>
+                        <div style="font-size:11px;color:var(--text-secondary);margin-bottom:8px;">Transfers tax 2% of the volume as HE3. Clan Pact removes the tax.</div>
                         <div class="guild-treasury-form">
                             <input type="number" class="guild-input" id="depositCredits" placeholder="Credits" min="0">
                             <input type="number" class="guild-input" id="depositMetal" placeholder="Metal" min="0">
@@ -11382,12 +11383,18 @@
                             }
                         });
                     }
+                    if (typeof game.getGuildBonuses === 'function') {
+                        arrivalDefendPower *= (1 + (game.getGuildBonuses().fleet || 0));
+                    }
                     arrivalDefense += arrivalDefendPower;
                     let effectiveRaidPower = attackPower;
                     if (typeof game.hasRaceTech === 'function') {
                         if (game.hasRaceTech('scrap_shields')) effectiveRaidPower *= 0.90;
                         if (game.hasRaceTech('spore_cloud')) effectiveRaidPower *= 0.90;
                         if (game.hasRaceTech('infectious_range')) effectiveRaidPower *= 0.92;
+                    }
+                    if (typeof game.matchupForType === 'function') {
+                        effectiveRaidPower *= game.matchupForType('Ballistic', target);
                     }
                     const attackSuccess = effectiveRaidPower > arrivalDefense;
                     defense = arrivalDefense;
@@ -12186,8 +12193,10 @@
                 const metal = parseInt(document.getElementById('depositMetal').value) || 0;
                 const he3 = parseInt(document.getElementById('depositHE3').value) || 0;
                 
-                if (credits > game.resources.credits || metal > game.resources.metal || he3 > game.resources.he3) {
-                    game.showNotification('⚠️ Insufficient resources!');
+                const depositFee = (typeof game.guildTransferHe3Fee === 'function')
+                    ? game.guildTransferHe3Fee({ credits, metal, he3 }) : 0;
+                if (credits > game.resources.credits || metal > game.resources.metal || (he3 + depositFee) > game.resources.he3) {
+                    game.showNotification(depositFee ? `⚠️ Insufficient resources (transfer tax ⚡${depositFee} HE3).` : '⚠️ Insufficient resources!');
                     return;
                 }
                 
@@ -12201,7 +12210,7 @@
                 if (result.success) {
                     game.resources.credits -= credits;
                     game.resources.metal -= metal;
-                    game.resources.he3 -= he3;
+                    game.resources.he3 -= (he3 + depositFee);
                     game.updateResources();
                     
                     document.getElementById('depositCredits').value = '';
@@ -12209,7 +12218,9 @@
                     document.getElementById('depositHE3').value = '';
                     
                     this.renderTreasury();
-                    game.showNotification('✅ Resources deposited to guild treasury');
+                    game.showNotification(depositFee
+                        ? `✅ Deposited. Transfer tax ⚡${depositFee.toLocaleString()} HE3.`
+                        : '✅ Deposited. Clan Pact waived the HE3 transfer tax.');
                 } else {
                     game.showNotification(`⚠️ ${result.error}`);
                 }
@@ -12220,6 +12231,12 @@
                 const metal = parseInt(document.getElementById('withdrawMetal').value) || 0;
                 const he3 = parseInt(document.getElementById('withdrawHE3').value) || 0;
                 
+                const withdrawFee = (typeof game.guildTransferHe3Fee === 'function')
+                    ? game.guildTransferHe3Fee({ credits, metal, he3 }) : 0;
+                if (withdrawFee > (game.resources.he3 || 0)) {
+                    game.showNotification(`⚠️ Need ⚡${withdrawFee.toLocaleString()} HE3 to cover the transfer tax.`);
+                    return;
+                }
                 if (credits === 0 && metal === 0 && he3 === 0) {
                     game.showNotification('⚠️ Enter an amount to withdraw');
                     return;
@@ -12230,7 +12247,7 @@
                 if (result.success) {
                     game.resources.credits += credits;
                     game.resources.metal += metal;
-                    game.resources.he3 += he3;
+                    game.resources.he3 += he3 - withdrawFee;
                     game.updateResources();
                     
                     document.getElementById('withdrawCredits').value = '';
@@ -12238,7 +12255,9 @@
                     document.getElementById('withdrawHE3').value = '';
                     
                     this.renderTreasury();
-                    game.showNotification('✅ Resources withdrawn from guild treasury');
+                    game.showNotification(withdrawFee
+                        ? `✅ Withdrawn. Transfer tax ⚡${withdrawFee.toLocaleString()} HE3.`
+                        : '✅ Withdrawn. Clan Pact waived the HE3 transfer tax.');
                 } else {
                     game.showNotification(`⚠️ ${result.error}`);
                 }
@@ -15058,6 +15077,19 @@ const SHIP_IMAGE_DATA = {
                         this.fleets = playerData.gameState.fleets;
                         if (typeof this.ensureFleetIds === 'function') this.ensureFleetIds();
                     }
+                    if (playerData.gameState.constellationHolds) {
+                        this._constellationHolds = playerData.gameState.constellationHolds;
+                    }
+                    if (playerData.gameState.constellationEdict) {
+                        this._constellationEdict = playerData.gameState.constellationEdict;
+                    }
+                    if (this.guildId && typeof guildManager !== 'undefined' && guildManager.getGuild) {
+                        const shared = guildManager.getGuild(this.guildId)?.sharedScouts || [];
+                        shared.forEach(s => {
+                            const p = this.planets.find(pl => pl.id === s.id);
+                            if (p) { p.scouted = true; p.guildShared = true; }
+                        });
+                    }
                     
                     if (playerData.gameState.sieges) {
                         this.sieges = playerData.gameState.sieges;
@@ -15560,6 +15592,8 @@ const SHIP_IMAGE_DATA = {
                         color: this._activeHazardEvent.color,
                     } : null,
                     hazardFlags: this._hazardFlags || {},
+                    constellationHolds: this._constellationHolds || {},
+                    constellationEdict: this._constellationEdict || null,
                     unlockedRaceTechs: this._unlockedRaceTechs || {},
                     raceTechFlags: this._raceTechFlags || {},
                     sieges: this.sieges || [],
@@ -16549,6 +16583,7 @@ const SHIP_IMAGE_DATA = {
                 if (this.hasRaceTech('survey_bureau')) { perCredits = Math.floor(perCredits * 0.70); perHE3 = Math.floor(perHE3 * 0.70); }
                 if (this.hasRaceTech('mind_link_scouts')) { perCredits = Math.floor(perCredits * 0.75); perHE3 = Math.floor(perHE3 * 0.75); scoutingTime = Math.max(1, Math.floor(scoutingTime * 0.75)); }
                 if (this.hasRaceTech('ghost_scouts')) scoutingTime = Math.max(1, Math.floor(scoutingTime * 0.60));
+                if (this.hasReconDoctrine()) scoutingTime = Math.max(1, Math.floor(scoutingTime * 0.85));
                 const n = Math.max(1, Math.floor(missionCount || 1));
                 return {
                     perCredits,
@@ -16783,6 +16818,22 @@ const SHIP_IMAGE_DATA = {
                             planet.position.y = anchor.position.y + Math.sin(angle) * dist;
                         }
                         discovered.push(planet);
+                    }
+
+                    if (this.hasRaceTech('stellar_cartography') && this.guildId && typeof guildManager !== 'undefined' && guildManager.getGuild) {
+                        const guild = guildManager.getGuild(this.guildId);
+                        if (guild) {
+                            if (!guild.sharedScouts) guild.sharedScouts = [];
+                            discovered.forEach(p => {
+                                p.guildShared = true;
+                                guild.sharedScouts.push({
+                                    id: p.id, name: p.name, x: p.position.x, y: p.position.y, type: p.type,
+                                    scoutedBy: this.playerData?.username || this.selectedRace?.name, at: Date.now()
+                                });
+                            });
+                            guildManager.saveGuilds();
+                            this.showNotification(`🗺️ Stellar Cartography shared ${discovered.length} world(s) with [${guild.tag}].`);
+                        }
                     }
 
                     if (!auto && window.tutorialManager) window.tutorialManager.completeAction('scout');
@@ -17912,6 +17963,12 @@ const SHIP_IMAGE_DATA = {
                 // Deduct HE3
                 this.resources.he3 -= he3Cost;
                 this._lastAttackHe3Cost = he3Cost;
+                if (usingFleet && this.getFleetDoctrine(selectedFleetIndex) === 'logistics') {
+                    const refund = Math.floor(he3Cost * 0.20);
+                    this.resources.he3 += refund;
+                    travelTime = Math.max(15, Math.floor(travelTime * 0.90));
+                    this.showNotification('📦 Logistics doctrine: 20% HE3 refunded and transit shortened.');
+                }
                 this.updateResources();
                 
                 // Close modal
@@ -19707,6 +19764,7 @@ const SHIP_IMAGE_DATA = {
                 if (this.hasRaceTech('skinhunter_optics')) mult *= 1.25;
                 if (this.hasRaceTech('precog_array')) mult *= 1.30;
                 if (this.hasRaceTech('infectious_range')) mult *= 1.15;
+                if (this.hasReconDoctrine()) mult *= 1.15;
                 return BASE_RADIUS * mult;
             }
 
@@ -20635,7 +20693,9 @@ const SHIP_IMAGE_DATA = {
                         if (c.isPlayerControlled) {
                             ctx.font = `bold ${Math.max(8, Math.min(11, 9 * this.mapZoom))}px sans-serif`;
                             ctx.fillStyle = '#ffd700';
-                            ctx.fillText('+20% production', sx, sy - sr * 0.65 + 14 * this.mapZoom);
+                            const holdTxt = this.constellationHoldLabel(c.id);
+                            const prodTxt = (this.hasRaceTech('territorial_mark') ? '+30% production' : '+20% production') + (holdTxt ? ' · ' + holdTxt : '');
+                            ctx.fillText(prodTxt, sx, sy - sr * 0.65 + 14 * this.mapZoom);
                         } else if (c.controller) {
                             ctx.font = `${Math.max(7, Math.min(10, 8 * this.mapZoom))}px sans-serif`;
                             ctx.fillStyle = '#aaaaaa';
@@ -20658,14 +20718,20 @@ const SHIP_IMAGE_DATA = {
                 existing.innerHTML = `
                     <div style="font-size:12px;font-weight:700;color:#a855f7;margin-bottom:8px;">🌌 Constellations (${playerOwned.length}/${control.length} controlled)</div>
                     ${playerOwned.length > 0 ? `
-                        <div style="font-size:10px;color:#ffd700;font-weight:700;margin-bottom:4px;">✅ YOUR ZONES — +20% production active</div>
-                        ${playerOwned.map(c => `
+                        <div style="font-size:10px;color:#ffd700;font-weight:700;margin-bottom:4px;">✅ YOUR ZONES — ${this.hasRaceTech('territorial_mark') ? '+30%' : '+20%'} production · hold 10 min for a cache</div>
+                        ${playerOwned.map(c => {
+                            const hold = (this._constellationHolds || {})[c.id];
+                            const claim = hold?.cache
+                                ? `<button onclick="window.game.claimConstellationCache('${c.id}')" style="margin-left:6px;padding:2px 6px;font-size:10px;cursor:pointer;border:1px solid #ffd700;background:rgba(255,215,0,0.15);color:#ffd700;border-radius:4px;">Claim</button>`
+                                : '';
+                            return `
                             <div class="constellation-row">
                                 <div class="constellation-dot" style="background:${c.color};box-shadow:0 0 5px ${c.color};"></div>
                                 <div class="constellation-name">${c.icon} ${c.name}</div>
-                                <div class="constellation-owner">${c.playerCount}/${c.total} planets</div>
-                                <div class="constellation-bonus">+20%</div>
-                            </div>`).join('')}
+                                <div class="constellation-owner">${c.playerCount}/${c.total} planets ${this.constellationHoldLabel(c.id)}</div>
+                                <div class="constellation-bonus">${this.hasRaceTech('territorial_mark') ? '+30%' : '+20%'}${claim}</div>
+                            </div>`;
+                        }).join('')}
                     ` : ''}
                     ${contested.length > 0 ? `
                         <div style="font-size:10px;color:#f43f5e;font-weight:700;margin:6px 0 4px;">⚔️ ENEMY CONTROLLED</div>
@@ -20922,8 +20988,18 @@ const SHIP_IMAGE_DATA = {
 
                 if (!hasShips) { this.showNotification('⚠️ Select at least one ship!'); return; }
 
+                const siegeMatch = this.getWeaponMatchup(force, target);
+                totalPower = Math.floor(totalPower * siegeMatch.multiplier * (1 + (this.getGuildBonuses().fleet || 0)));
+                const siegeDoctrine = this.getFleetDoctrine(usingFleet ? fleetIdx : null);
+                if (siegeDoctrine === 'siege') totalPower = Math.floor(totalPower * 1.20);
+                if (siegeDoctrine === 'assault') totalPower = Math.floor(totalPower * 0.95);
+
                 // Deduct HE3 + mark ships
                 this.resources.he3 -= he3Cost;
+                if (siegeDoctrine === 'logistics') {
+                    this.resources.he3 += Math.floor(he3Cost * 0.20);
+                    travelTime = Math.max(15, Math.floor(travelTime * 0.90));
+                }
                 this.updateResources();
                 if (usingFleet && fleetIdx !== undefined) {
                     if (this.fleets[fleetIdx]) this.fleets[fleetIdx].onMission = true;
@@ -20944,6 +21020,7 @@ const SHIP_IMAGE_DATA = {
                 if (!targetIsMe && this.hasRaceTech('imperial_edict')) SIEGE_DURATION_MS = Math.floor(SIEGE_DURATION_MS * 0.80);
                 if (!targetIsMe && this.hasRaceTech('fear_broadcast')) SIEGE_DURATION_MS = Math.floor(SIEGE_DURATION_MS * 0.75);
                 if (!targetIsMe && this.hasRaceTech('quarantine_break')) SIEGE_DURATION_MS = Math.floor(SIEGE_DURATION_MS * 0.70);
+                if (typeof siegeDoctrine !== 'undefined' && siegeDoctrine === 'siege') SIEGE_DURATION_MS = Math.floor(SIEGE_DURATION_MS * 0.85);
                 const missionFleetIdx = usingFleet ? fleetIdx : null;
                 const missionShipNames = usingFleet ? null : Object.keys(force);
                 const siegeOrigin = this.getPrimaryFleetBasePlanet();
@@ -21121,6 +21198,209 @@ const SHIP_IMAGE_DATA = {
                 document.body.appendChild(modal);
             }
 
+            // ═══════════════════════════════════════════════
+            //  WEAPON MATCHUPS, GUILD, DOCTRINES, SLOTS, HOLDS
+            // ═══════════════════════════════════════════════
+
+            _damageMatchups() {
+                return {
+                    EM:        { shield: 1.45, hull: 0.75, structure: 0.85, organic: 0.90 },
+                    Kinetic:   { shield: 0.70, hull: 1.40, structure: 1.00, organic: 1.05 },
+                    Ballistic: { shield: 0.85, hull: 1.25, structure: 1.05, organic: 1.00 },
+                    Laser:     { shield: 1.10, hull: 1.10, structure: 1.10, organic: 1.05 },
+                    Nuclear:   { shield: 0.90, hull: 0.85, structure: 1.45, organic: 1.10 },
+                    Acid:      { shield: 1.00, hull: 1.15, structure: 0.80, organic: 1.45 },
+                };
+            }
+
+            getDefenseLayers(target) {
+                const b = target?.buildings || {};
+                const shield = 200 + (b['Space Station'] || 0) * 1000;
+                const structure = 400 + (b['Missile Silo'] || 0) * 500 + (b['City Dome'] || 0) * 250 + (b['Barracks'] || 0) * 80;
+                let hull = 400 + (b['Barracks'] || 0) * 220 + (target?.botGarrisonPower || 0);
+                const owner = String(target?.owner || '');
+                const organic = /viral/i.test(owner) ? hull * 0.65 : 0;
+                const total = shield + structure + hull + organic;
+                return { shield, structure, hull, organic, total: total || 1 };
+            }
+
+            matchupForType(type, target) {
+                const layers = this.getDefenseLayers(target);
+                const table = this._damageMatchups();
+                const m = table[type] || table.Ballistic;
+                return (layers.shield * m.shield + layers.hull * m.hull + layers.structure * m.structure + layers.organic * m.organic) / layers.total;
+            }
+
+            getWeaponMatchup(attackForce, target) {
+                const layers = this.getDefenseLayers(target);
+                const table = this._damageMatchups();
+                let raw = 0;
+                let effective = 0;
+                const byType = {};
+                Object.entries(attackForce || {}).forEach(([name, qty]) => {
+                    const ship = this.ships?.[name];
+                    const dmg = (ship?.damage || 0) * (qty || 0);
+                    if (dmg <= 0) return;
+                    const type = ship.damageType || 'Ballistic';
+                    const m = table[type] || table.Ballistic;
+                    const mult = (layers.shield * m.shield + layers.hull * m.hull + layers.structure * m.structure + layers.organic * m.organic) / layers.total;
+                    raw += dmg;
+                    effective += dmg * mult;
+                    byType[type] = (byType[type] || 0) + dmg;
+                });
+                if (raw <= 0) return { multiplier: 1, dominant: 'Ballistic' };
+                const dominant = Object.entries(byType).sort((a, b) => b[1] - a[1])[0][0];
+                return { multiplier: effective / raw, dominant };
+            }
+
+            getPlayerGuild() {
+                if (!this.guildId || typeof guildManager === 'undefined' || !guildManager.getGuild) return null;
+                return guildManager.getGuild(this.guildId);
+            }
+
+            getGuildBonuses() {
+                const level = this.getPlayerGuild()?.level || 0;
+                return {
+                    research: level * 0.05,
+                    production: level * 0.03,
+                    credits: level * 0.02,
+                    fleet: level * 0.01,
+                };
+            }
+
+            guildTransferHe3Fee(resources) {
+                const volume = (resources?.credits || 0) + (resources?.metal || 0) + (resources?.he3 || 0);
+                if (volume <= 0) return 0;
+                if (this.hasRaceTech('clan_pact')) return 0;
+                return Math.max(1, Math.ceil(volume * 0.02));
+            }
+
+            getFleetDoctrine(fleetIndex) {
+                if (fleetIndex === null || fleetIndex === undefined) return null;
+                const fleet = this.fleets?.[fleetIndex];
+                if (!fleet) return null;
+                if (!this.commanderManager || !this.commanderManager.getFleetCommander(fleetIndex)) return null;
+                return fleet.doctrine || 'assault';
+            }
+
+            cycleFleetDoctrine(fleetIndex) {
+                const fleet = this.fleets?.[fleetIndex];
+                if (!fleet) return;
+                const order = ['assault', 'siege', 'logistics', 'recon'];
+                const cur = fleet.doctrine || 'assault';
+                const next = order[(Math.max(0, order.indexOf(cur)) + 1) % order.length];
+                fleet.doctrine = next;
+                const labels = { assault: 'Assault (+18% attack, +10% losses)', siege: 'Siege (+20% siege power, −15% siege time)', logistics: 'Logistics (−20% travel HE3, −10% travel time)', recon: 'Recon (+15% sensors, −15% scout time)' };
+                this.showNotification(`🎖️ ${fleet.name} doctrine: ${labels[next]}`);
+                this.renderFleetList();
+                this.saveGameState();
+            }
+
+            hasReconDoctrine() {
+                return (this.fleets || []).some((_, i) => this.getFleetDoctrine(i) === 'recon' && !this.fleets[i].onMission);
+            }
+
+            getBuildingSlots(planet) {
+                if (!planet) return 0;
+                if (planet.planetCount && planet.tier && !planet.type) return 99;
+                const tier = this.getPlanetTierInfo(planet).tier;
+                let slots = 2 + tier * 2;
+                slots += (planet.buildings?.['City Dome'] || 0);
+                if (this.hasRaceTech('colonial_infrastructure')) slots += 1;
+                return slots;
+            }
+
+            getBuildingSlotUsage(planet) {
+                return Object.values(planet?.buildings || {}).filter(v => v > 0).length;
+            }
+
+            tickConstellationHolds() {
+                if (!this._constellationHolds) this._constellationHolds = {};
+                const control = this.getConstellationControl();
+                control.forEach(c => {
+                    const hold = this._constellationHolds[c.id] || { since: 0, cache: null };
+                    const contested = c.isPlayerControlled && c.playerCount < c.total && c.total > 0;
+                    if (c.isPlayerControlled) {
+                        if (!hold.since) hold.since = Date.now();
+                        if (!hold.cache && Date.now() - hold.since >= 10 * 60 * 1000) {
+                            hold.cache = this._rollConstellationCache(c);
+                            this.showNotification(`✨ ${c.name} held for 10 minutes — a cache has formed. Claim it from Constellations.`);
+                            if (typeof chatManager !== 'undefined' && chatManager.logEvent) {
+                                chatManager.logEvent(`✨ Cache formed in ${c.name}`, 'success');
+                            }
+                        } else if (contested && !hold.cache && Math.random() < 0.05) {
+                            hold.since += 90 * 1000;
+                            this.showNotification(`⚔️ Enemy presence in ${c.name} set the hold clock back.`);
+                        } else if (contested && hold.cache && Math.random() < 0.08) {
+                            hold.cache = null;
+                            hold.since = Date.now();
+                            this.showNotification(`💥 The cache in ${c.name} was destroyed. Hold the zone again.`);
+                        }
+                    } else if (hold.since || hold.cache) {
+                        hold.since = 0;
+                        if (hold.cache) {
+                            hold.cache = null;
+                            this.showNotification(`⚔️ Control of ${c.name} broke — the cache is lost.`);
+                        }
+                    }
+                    this._constellationHolds[c.id] = hold;
+                });
+            }
+
+            _rollConstellationCache(c) {
+                const roll = Math.random();
+                if (roll < 0.45) {
+                    return { type: 'resources', label: 'Supply cache', credits: 250000, metal: 80000, he3: 20000, researchPoints: 150, zone: c.name };
+                }
+                if (roll < 0.75) {
+                    return { type: 'edict', label: '+15% production for 10 minutes in this zone', zone: c.name };
+                }
+                const locked = Object.values(this.ships || {}).filter(s => s && !s.researched && s.name);
+                if (!locked.length) {
+                    return { type: 'resources', label: 'Supply cache', credits: 400000, metal: 120000, he3: 30000, researchPoints: 200, zone: c.name };
+                }
+                const ship = locked[Math.floor(Math.random() * locked.length)];
+                return { type: 'blueprint', label: `Blueprint: ${ship.name}`, shipName: ship.name, zone: c.name };
+            }
+
+            claimConstellationCache(constellationId) {
+                const hold = this._constellationHolds?.[constellationId];
+                if (!hold?.cache) { this.showNotification('⚠️ No cache to claim.'); return; }
+                const control = this.getConstellationControl().find(c => c.id === constellationId);
+                if (!control?.isPlayerControlled) { this.showNotification('⚠️ You no longer control that constellation.'); return; }
+                const cache = hold.cache;
+                if (cache.type === 'resources') {
+                    this.resources.credits += cache.credits || 0;
+                    this.resources.metal += cache.metal || 0;
+                    this.resources.he3 += cache.he3 || 0;
+                    this.resources.researchPoints = (this.resources.researchPoints || 0) + (cache.researchPoints || 0);
+                    this.showNotification(`📦 ${cache.zone}: supply cache claimed.`);
+                } else if (cache.type === 'edict') {
+                    this._constellationEdict = { id: constellationId, until: Date.now() + 10 * 60 * 1000, mult: 1.15 };
+                    this.showNotification(`📜 ${cache.zone}: production edict active for 10 minutes.`);
+                } else if (cache.type === 'blueprint' && this.ships?.[cache.shipName]) {
+                    this.ships[cache.shipName].researched = true;
+                    this.showNotification(`📘 Blueprint recovered: ${cache.shipName} can now be built.`);
+                    if (typeof this.renderShipBuildList === 'function') this.renderShipBuildList();
+                }
+                hold.cache = null;
+                hold.since = Date.now();
+                this.updateResources();
+                this.renderConstellationPanel();
+                this.saveGameState();
+            }
+
+            constellationHoldLabel(id) {
+                const hold = (this._constellationHolds || {})[id];
+                if (!hold) return '';
+                if (hold.cache) return '✨ CACHE';
+                if (!hold.since) return '';
+                const left = Math.max(0, 10 * 60 * 1000 - (Date.now() - hold.since));
+                const m = Math.floor(left / 60000);
+                const s = Math.floor((left % 60000) / 1000);
+                return `hold ${m}:${String(s).padStart(2, '0')}`;
+            }
+
             resolveAttack(target, attackForce, attackPower, missionFleetIndex, missionShips) {
                 // Clear onMission flag — fleet/ships are now back regardless of outcome
                 if (missionFleetIndex !== null && missionFleetIndex !== undefined && this.fleets[missionFleetIndex]) {
@@ -21169,7 +21449,19 @@ const SHIP_IMAGE_DATA = {
                 if (this.hasRaceTech('strike_first_ask_never')) atkMult *= 1.20;
                 if (this.hasRaceTech('psionic_barrage')) atkMult *= 1.18;
                 if (this.hasRaceTech('corrosion_spores')) atkMult *= 1.12;
+                const matchup = this.getWeaponMatchup(attackForce, target);
+                atkMult *= matchup.multiplier;
+                atkMult *= (1 + (this.getGuildBonuses().fleet || 0));
+                const atkDoctrine = this.getFleetDoctrine(missionFleetIndex);
+                if (atkDoctrine === 'assault') atkMult *= 1.18;
+                if (atkDoctrine === 'siege') atkMult *= 0.90;
+                if (atkDoctrine === 'logistics') atkMult *= 0.95;
+                const assaultLossMult = atkDoctrine === 'assault' ? 1.10 : 1;
                 const effectiveAttackPower = Math.floor(attackPower * atkMult);
+                if (Math.abs(matchup.multiplier - 1) > 0.03) {
+                    const pct = Math.round((matchup.multiplier - 1) * 100);
+                    this.showNotification(`${pct >= 0 ? '🎯' : '🛡️'} ${matchup.dominant} matchup ${pct >= 0 ? '+' : ''}${pct}% vs ${target.name}`);
+                }
 
                 // Coalition stack-wave engagement (self attack + NPC/owner defense)
                 const colors = this._participantColors();
@@ -21191,6 +21483,7 @@ const SHIP_IMAGE_DATA = {
                         isSelf: true,
                         fleetIndex: missionFleetIndex,
                         dmgMult: atkMult,
+                        lossMult: assaultLossMult,
                     }),
                     this._makeCombatParticipant({
                         id: `npc_${target.id || target.name}`,
@@ -23511,6 +23804,9 @@ const SHIP_IMAGE_DATA = {
                     html += '<div class="fleet-actions">';
                     html += '<button class="fleet-action-btn btn-rename" onclick="window.game.renameFleet(' + fleetIndex + ')">✎ Rename</button>';
                     html += '<button class="fleet-template-btn" onclick="window.game.showFormationMenu(' + fleetIndex + ')">⚔️ Formation: ' + formation + '</button>';
+                    const doctrineId = fleet.doctrine || 'assault';
+                    const doctrineOn = this.getFleetDoctrine(fleetIndex);
+                    html += '<button class="fleet-template-btn" onclick="window.game.cycleFleetDoctrine(' + fleetIndex + ')">🎖️ Doctrine: ' + doctrineId + (doctrineOn ? '' : ' (needs commander)') + '</button>';
                     html += '<button class="fleet-template-btn" onclick="window.game.saveFleetAsTemplate(' + fleetIndex + ')">💾 Save Template</button>';
                     html += '<button class="fleet-action-btn btn-delete" onclick="window.game.deleteFleet(' + fleetIndex + ')">🗑️ Delete</button>';
                     html += '</div>';
@@ -24356,7 +24652,7 @@ const SHIP_IMAGE_DATA = {
                 return ['#00d9ff', '#ff9500', '#a855f7', '#22c55e', '#f43f5e', '#eab308', '#38bdf8', '#fb7185'];
             }
 
-            _makeCombatParticipant({ id, username, team, stacks, color, isSelf, isNpc, fleetIndex, dmgMult }) {
+            _makeCombatParticipant({ id, username, team, stacks, color, isSelf, isNpc, fleetIndex, dmgMult, lossMult }) {
                 const pid = String(id || username || `p_${Date.now()}`);
                 const cloned = this._cloneCombatStacks(stacks).map(s => ({ ...s, ownerId: pid }));
                 return {
@@ -24370,6 +24666,7 @@ const SHIP_IMAGE_DATA = {
                     isNpc: !!isNpc,
                     fleetIndex: fleetIndex == null ? null : fleetIndex,
                     dmgMult: Number(dmgMult) || 1,
+                    lossMult: Number(lossMult) || 1,
                     retreated: false,
                     joinOrder: 0,
                 };
@@ -24856,6 +25153,10 @@ const SHIP_IMAGE_DATA = {
                     aMult,
                     bMult
                 );
+                if (aPart?.lossMult > 1 && aStack && aStack.count > 0 && result && !result.skipped && !result.freePass) {
+                    const extra = Math.min(aStack.count, Math.ceil((result.aLoss || 0) * (aPart.lossMult - 1)));
+                    if (extra > 0) aStack.count -= extra;
+                }
 
                 let text;
                 const aTag = aPart ? `[${aPart.username}] ` : '';
@@ -26697,7 +26998,7 @@ const SHIP_IMAGE_DATA = {
                     this.resources.metal -= ship.metalCost;
                     
                     const shipResearchSecs = ship.time * 60;
-                    const shipRate = this.hasRaceTech('shipwright_trance') ? 1.25 : 1.0;
+                    const shipRate = (this.hasRaceTech('shipwright_trance') ? 1.25 : 1.0) * (1 + (this.getGuildBonuses().research || 0));
                     const shipNow = Date.now();
                     this.researchQueue.push({
                         name: ship.name,
@@ -26733,7 +27034,7 @@ const SHIP_IMAGE_DATA = {
 
                 // Process ship research queue (do not early-return — tech queue must still tick)
                 if (elapsedSec > 0 && this.researchQueue && this.researchQueue.length > 0) {
-                    const shipRate = this.hasRaceTech('shipwright_trance') ? 1.25 : 1.0;
+                    const shipRate = (this.hasRaceTech('shipwright_trance') ? 1.25 : 1.0) * (1 + (this.getGuildBonuses().research || 0));
                     this.researchQueue = this.researchQueue.map(research => {
                         if (research.endsAt) {
                             research.timeRemaining = (research.endsAt - now) / 1000;
@@ -26763,7 +27064,7 @@ const SHIP_IMAGE_DATA = {
                 
                 // Process technology research queue (sequential; burn full offline budget)
                 if (elapsedSec > 0 && this.techResearchQueue && this.techResearchQueue.length > 0) {
-                    const techRate = this.hasRaceTech('chronal_focus') ? 1.30 : 1.0;
+                    const techRate = (this.hasRaceTech('chronal_focus') ? 1.30 : 1.0) * (1 + (this.getGuildBonuses().research || 0));
                     let budget = elapsedSec * techRate;
                     while (this.techResearchQueue.length > 0 && budget > 0) {
                         const currentTech = this.techResearchQueue[0];
@@ -27700,7 +28001,7 @@ const SHIP_IMAGE_DATA = {
                         <div style="background: var(--bg-tertiary); border: 1px solid var(--border-color); border-radius: 8px; padding: 12px;">
                             ${planetImage ? `<img src="${planetImage}" class="planet-image">` : ''}
                             <div style="font-weight: 700; font-size: 14px; margin-bottom: 4px;">${target.name}</div>
-                            <div style="font-size: 11px; color: var(--text-secondary); margin-bottom: 8px;">${target.type} Planet</div>
+                            <div style="font-size: 11px; color: var(--text-secondary); margin-bottom: 8px;">${target.type} Planet · Slots ${this.getBuildingSlotUsage(target)}/${this.getBuildingSlots(target)}</div>
                             <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; font-size: 11px;">
                                 <div>⛏️ ${target.resources.metal}</div>
                                 <div>⚡ ${target.resources.he3}</div>
@@ -27717,7 +28018,8 @@ const SHIP_IMAGE_DATA = {
                 
                 list.innerHTML = Object.entries(BUILDINGS).map(([name, building]) => {
                     const currentLevel = target.buildings[name] || 0;
-                    const canUpgrade = currentLevel < building.maxLevel;
+                    const slotsFull = !(target.planetCount && target.tier && !target.type) && currentLevel === 0 && this.getBuildingSlotUsage(target) >= this.getBuildingSlots(target);
+                    const canUpgrade = currentLevel < building.maxLevel && !slotsFull;
                     const canAfford = this.resources.metal >= building.cost.metal && 
                                      this.resources.credits >= building.cost.credits;
                     
@@ -27743,6 +28045,7 @@ const SHIP_IMAGE_DATA = {
                                     onclick="window.game.buildBuilding('${name}')"
                                     ${!canUpgrade || !canAfford ? 'disabled' : ''}>
                                 ${currentLevel >= building.maxLevel ? 'Max Level' : 
+                                  slotsFull ? 'No free slots' :
                                   currentLevel > 0 ? `Upgrade to Lvl ${currentLevel + 1}` : 'Build'}
                             </button>
                         </div>
@@ -27758,6 +28061,10 @@ const SHIP_IMAGE_DATA = {
                 const currentLevel = planet.buildings[buildingName] || 0;
                 
                 if (currentLevel >= building.maxLevel) return;
+                if (currentLevel === 0 && this.getBuildingSlotUsage(planet) >= this.getBuildingSlots(planet)) {
+                    this.showNotification(`⚠️ ${planet.name} has no free building slots (${this.getBuildingSlotUsage(planet)}/${this.getBuildingSlots(planet)}). Upgrade City Dome or raise the planet tier.`);
+                    return;
+                }
                 let bMetal = building.cost.metal;
                 let bCredits = building.cost.credits;
                 if (this.hasRaceTech('civic_works')) { bMetal = Math.floor(bMetal * 0.80); bCredits = Math.floor(bCredits * 0.80); }
@@ -28229,6 +28536,9 @@ const SHIP_IMAGE_DATA = {
                 const populationMultiplier = raceModifiers.population / 100;
                 const creditsMultiplier = raceModifiers.credits / 100;
                 const foodProductionMultiplier = raceModifiers.foodProduction ? raceModifiers.foodProduction / 100 : 1.0;
+                const _guildBonus = this.getGuildBonuses();
+                const guildProd = 1 + (_guildBonus.production || 0);
+                if (this.resourceGenCounter % 10 === 0) this.tickConstellationHolds();
                 
                 ownedPlanets.forEach(planet => {
                     // Calculate bonuses from buildings
@@ -28291,9 +28601,14 @@ const SHIP_IMAGE_DATA = {
                     const pMetal = planet.resources?.metal ?? 0;
                     const pHe3   = planet.resources?.he3 ?? 0;
                     const pFood  = planet.resources?.food ?? 0;
-                    this.resources.metal += Math.floor((pMetal / 60) * metalBonus * miningMultiplier * globalMetalModifier * siegeMultiplier * tierMultiplier * constellationMultiplier * seismicBonus * deepCoreBonus * parasiteMetal * bloomMetal * typeMetal);
-                    this.resources.he3 += Math.floor((pHe3 / 60) * globalHE3Modifier * siegeMultiplier * tierMultiplier * constellationMultiplier * he3SiphonBonus * manaWellsBonus * bloomHe3 * typeHe3);
-                    this.resources.food += Math.floor((pFood / 60) * foodBonus * artifactFoodBonus * globalFoodModifier * foodProductionMultiplier * siegeMultiplier * tierMultiplier * constellationMultiplier * biomassBonus * bloomFood * typeFood);
+                    let zoneEdict = 1;
+                    if (this._constellationEdict && Date.now() < this._constellationEdict.until) {
+                        const zc = this.getPlanetConstellation(planet);
+                        if (zc && zc.id === this._constellationEdict.id) zoneEdict = this._constellationEdict.mult || 1.15;
+                    }
+                    this.resources.metal += Math.floor((pMetal / 60) * metalBonus * miningMultiplier * globalMetalModifier * siegeMultiplier * tierMultiplier * constellationMultiplier * seismicBonus * deepCoreBonus * parasiteMetal * bloomMetal * typeMetal * guildProd * zoneEdict);
+                    this.resources.he3 += Math.floor((pHe3 / 60) * globalHE3Modifier * siegeMultiplier * tierMultiplier * constellationMultiplier * he3SiphonBonus * manaWellsBonus * bloomHe3 * typeHe3 * guildProd * zoneEdict);
+                    this.resources.food += Math.floor((pFood / 60) * foodBonus * artifactFoodBonus * globalFoodModifier * foodProductionMultiplier * siegeMultiplier * tierMultiplier * constellationMultiplier * biomassBonus * bloomFood * typeFood * guildProd * zoneEdict);
                     
                     // NEW POPULATION GROWTH: +1% per minute with cap of 2500 per planet
                     // Apply race population modifier AND artifact population bonus
@@ -28393,7 +28708,7 @@ const SHIP_IMAGE_DATA = {
                 if (this.hasRaceTech('black_market')) creditRaceMult *= 1.30;
                 if (this.hasRaceTech('sanctum_economy')) creditRaceMult *= 1.20;
                 if (this.hasRaceTech('parasite_economy')) creditRaceMult *= 1.15;
-                const creditGeneration = foodGated ? 0 : Math.floor(baseCreditGeneration * creditsMultiplier * globalCreditModifier * creditRaceMult);
+                const creditGeneration = foodGated ? 0 : Math.floor(baseCreditGeneration * creditsMultiplier * globalCreditModifier * creditRaceMult * (1 + (_guildBonus.credits || 0)));
                 if (foodGated) {
                     // Flash food display red as a warning (once every 10s)
                     if (this.resourceGenCounter % 600 === 0) {
@@ -30058,7 +30373,7 @@ const SHIP_IMAGE_DATA = {
                 tech.researching = true;
                 tech.progress = 0;
                 if (!this.techResearchQueue) this.techResearchQueue = [];
-                const techRate = this.hasRaceTech('chronal_focus') ? 1.30 : 1.0;
+                const techRate = (this.hasRaceTech('chronal_focus') ? 1.30 : 1.0) * (1 + (this.getGuildBonuses().research || 0));
                 const techNow = Date.now();
                 const techSecs = Number(tech.time) || 0;
                 this.techResearchQueue.push({
