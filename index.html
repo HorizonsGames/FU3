@@ -36289,6 +36289,7 @@ window.tutorialManager = (() => {
         </div>
         <div class="missions-tabs" id="missionsTabs">
             <button class="missions-tab active" onclick="window.missionManager.switchTab('storyline')" id="mTabStoryline">📖 Storyline</button>
+            <button class="missions-tab" onclick="window.missionManager.switchTab('daily')" id="mTabDaily">☀️ Daily</button>
             <button class="missions-tab" onclick="window.missionManager.switchTab('progress')" id="mTabProgress">📊 Progress</button>
         </div>
         <div class="missions-content" id="missionsContent"></div>
@@ -36724,6 +36725,327 @@ window.tutorialManager = (() => {
             }
         ];
 
+
+        // ══════════════════════════════════════════════════════════════
+        // DAILY MISSIONS — 10 per race, reset UTC midnight
+        // Reward: slot N → N Horizon Coins (once per day)
+        // ══════════════════════════════════════════════════════════════
+        function _dmMakeTen(raceKey, flavor) {
+            const base = [
+                { slot:1, title:flavor[0].title, story:flavor[0].story, objectives:[{ id:'ack', label:"Confirm today's orders (tap Complete below)", type:'manual_ack', target:1 }] },
+                { slot:2, title:flavor[1].title, story:flavor[1].story, objectives:[{ id:'scout1', label:'Launch 1 scout mission', type:'scouts_launched', target:1 }] },
+                { slot:3, title:flavor[2].title, story:flavor[2].story, objectives:[{ id:'ships5', label:'Build 5 ships today', type:'ships_built', target:5 }] },
+                { slot:4, title:flavor[3].title, story:flavor[3].story, objectives:[{ id:'planets3', label:'Own at least 3 planets', type:'planets_owned', target:3 }] },
+                { slot:5, title:flavor[4].title, story:flavor[4].story, objectives:[{ id:'credits', label:'Hold at least 10,000 Credits', type:'credits_total', target:10000 }] },
+                { slot:6, title:flavor[5].title, story:flavor[5].story, objectives:[{ id:'build1', label:'Construct 1 building today', type:'buildings_built', target:1 }] },
+                { slot:7, title:flavor[6].title, story:flavor[6].story, objectives:[{ id:'attack1', label:'Launch 1 attack today', type:'attacks_launched', target:1 }] },
+                { slot:8, title:flavor[7].title, story:flavor[7].story, objectives:[{ id:'tech1', label:'Have 1 technology researched', type:'techs_researched', target:1 }] },
+                { slot:9, title:flavor[8].title, story:flavor[8].story, objectives:[{ id:'fleet20', label:'Have at least 20 ships', type:'ships_owned', target:20 }] },
+                { slot:10, title:flavor[9].title, story:flavor[9].story, objectives:[
+                    { id:'ships15', label:'Build 15 ships today', type:'ships_built', target:15 },
+                    { id:'scout2', label:'Launch 2 scout missions today', type:'scouts_launched', target:2 }
+                ] },
+            ];
+            return base.map(m => ({
+                ...m,
+                id: raceKey + '_d' + String(m.slot).padStart(2,'0'),
+                number: 'Daily ' + String(m.slot).padStart(2,'0'),
+                rewardCoins: m.slot,
+                rewardLabel: m.slot + ' Horizon Coin' + (m.slot === 1 ? '' : 's'),
+                rewards: { horizonCoins: m.slot },
+            }));
+        }
+        const DAILY_FLAVOR = {
+            terran: [
+                { title:'Morning Briefing', story:'High Command logs a new cycle. Acknowledge your daily orders before the fleet moves.' },
+                { title:'Sector Sweep', story:'Uncharted signatures clutter the map. Send a scout and clear the fog.' },
+                { title:'Shipyard Quota', story:'The yards need throughput. Launch five hulls before nightfall.' },
+                { title:'Colony Check', story:'Hold your foothold. Confirm at least three Terran worlds remain under your flag.' },
+                { title:'Treasury Pulse', story:'Keep the Republic solvent — maintain a working balance of credits.' },
+                { title:'Infrastructure Push', story:'Raise a structure. Steel and concrete are how empires last.' },
+                { title:'Show of Force', story:'A contested world needs pressure. Launch an attack today.' },
+                { title:'Lab Directive', story:"Science unlocks tomorrow's wars. Ensure at least one tech is researched." },
+                { title:'Ready Squadrons', story:'Keep twenty ships ready for Rapid Response.' },
+                { title:'Double Shift', story:'End the cycle strong: heavy yard output and a second scout sweep.' },
+            ],
+            reaper: [
+                { title:'Code Recitation', story:'Say the Code. The Void provides — but only if you show up. Confirm orders.' },
+                { title:'Hunt Marker', story:'Mark a fresh hunting ground. Launch a scout into the Fringe.' },
+                { title:'Scrap Yard Rush', story:'Build five hulls from scavenged steel. Fear needs a fleet.' },
+                { title:'Claimed Ground', story:'Hold three worlds. Crew over blood — territory over excuses.' },
+                { title:'Loot Ledger', story:'Keep the ledger green. Ten thousand credits, minimum.' },
+                { title:'Fortify the Den', story:'Raise a structure on your den-world.' },
+                { title:'Raid Call', story:'The Void gives to those who take. Launch a raid today.' },
+                { title:'Stolen Knowledge', story:'Keep one technology unlocked — stolen or earned.' },
+                { title:'Crimson Screen', story:'Twenty ships on the board. Look dangerous.' },
+                { title:'Blood Cycle Cap', story:'Fifteen hulls and two scout runs. End the day feared.' },
+            ],
+            korai: [
+                { title:'Dawn Contest', story:"Every day is a contest. Acknowledge today's trial." },
+                { title:'Range Finding', story:'Scout a new claim. Strength through discovery.' },
+                { title:'Forge Five', story:"Construct five warships. Kelash Mor'kai." },
+                { title:'Three Claims', story:'Hold three territories under your clan sigil.' },
+                { title:'Tribute Pouch', story:'Maintain 10,000 credits for clan tribute.' },
+                { title:'Raise a Hall', story:'Build a structure — halls mark dominion.' },
+                { title:'Blade Trial', story:'Challenge a rival. Launch an attack.' },
+                { title:'Clan Science', story:'Keep one technology researched for the High Council.' },
+                { title:'War Host', story:'Field twenty warships.' },
+                { title:'Ascension Pace', story:"Fifteen builds and two scouts seal today's contest." },
+            ],
+            ascended: [
+                { title:'Archive Sync', story:"The Archive pulses. Confirm resonance with today's directives." },
+                { title:'Light Probe', story:'Dispatch a scout. Observation precedes Convergence.' },
+                { title:'Crystal Yard', story:'Manifest five vessels from the lattice.' },
+                { title:'Three Nodes', story:'Maintain presence on three worlds.' },
+                { title:'Energy Tithe', story:'Hold 10,000 credits as continuum ballast.' },
+                { title:'Spire Rise', story:'Erect a structure — form follows will.' },
+                { title:'Corrective Strike', story:'Apply one military correction today.' },
+                { title:'Doctrine Chip', story:'Keep one technology researched in the Archive.' },
+                { title:'Lattice Fleet', story:'Field twenty vessels.' },
+                { title:'Epoch Close', story:'Fifteen hulls and two probes close the cycle.' },
+            ],
+            viral: [
+                { title:'Hunger Log', story:"The hive stirs. Acknowledge the day's infection orders. (Test stub — tap Complete.)" },
+                { title:'Spore Scout', story:'Send a scout. New hosts wait in the dark.' },
+                { title:'Brood Quintet', story:'Grow five ships from living metal.' },
+                { title:'Three Hosts', story:'Keep at least three consumed/owned worlds.' },
+                { title:'Biomass Credit', story:'Maintain 10,000 credits of hive liquidity.' },
+                { title:'Nest Growth', story:'Construct one building — nests spread.' },
+                { title:'First Bite', story:'Launch an attack. Infection begins with contact.' },
+                { title:'Mutagen Spike', story:'Keep one technology researched.' },
+                { title:'Swarm Twenty', story:'Field twenty bio-ships.' },
+                { title:'Outbreak Peak', story:'Fifteen builds and two scouts — let the sector notice.' },
+            ],
+        };
+        const DAILY_RACE_CONFIGS = {
+            'Terran Empire':     { key:'terran',   data:_dmMakeTen('terran', DAILY_FLAVOR.terran),     color:'#00d9ff', icon:'🌍' },
+            'Reaper Collective': { key:'reaper',   data:_dmMakeTen('reaper', DAILY_FLAVOR.reaper),     color:'#ff3366', icon:'💀' },
+            'The Ascended':      { key:'ascended', data:_dmMakeTen('ascended', DAILY_FLAVOR.ascended), color:'#9d4edd', icon:'✨' },
+            "Kor'ai Dynasty":    { key:'korai',    data:_dmMakeTen('korai', DAILY_FLAVOR.korai),       color:'#ff9500', icon:'⚔️' },
+            'The Viral Race':    { key:'viral',    data:_dmMakeTen('viral', DAILY_FLAVOR.viral),       color:'#8b0000', icon:'☣️' },
+        };
+
+        function utcDayKey(d) {
+            const x = d || new Date();
+            return x.toISOString().slice(0, 10);
+        }
+        function nextUtcMidnightIso() {
+            const n = new Date();
+            return new Date(Date.UTC(n.getUTCFullYear(), n.getUTCMonth(), n.getUTCDate() + 1)).toISOString();
+        }
+
+        const DAILY_SAVE_KEY = 'fu_daily_missions_v1';
+        function loadDailySave() {
+            try {
+                const raw = localStorage.getItem(DAILY_SAVE_KEY);
+                const data = raw ? JSON.parse(raw) : null;
+                const today = utcDayKey();
+                if (!data || data.dayKey !== today) {
+                    return { dayKey: today, counters: {}, snapshots: {}, slots: {} };
+                }
+                return data;
+            } catch (e) {
+                return { dayKey: utcDayKey(), counters: {}, snapshots: {}, slots: {} };
+            }
+        }
+        function persistDailySave(d) {
+            try { localStorage.setItem(DAILY_SAVE_KEY, JSON.stringify(d)); } catch (e) {}
+        }
+        let dailySave = loadDailySave();
+
+        function getDailyConfig() {
+            const race = window.game?.selectedRace?.name || '';
+            return DAILY_RACE_CONFIGS[race] || null;
+        }
+
+        function collectDailySnapshots() {
+            const g = window.game;
+            if (!g) return {};
+            const buildings = {};
+            (g.planets || []).forEach(p => {
+                if (!p.buildings) return;
+                Object.keys(p.buildings).forEach(name => {
+                    if (p.buildings[name] > 0) buildings[name] = true;
+                });
+            });
+            return {
+                planets_owned: (g.planets || []).length,
+                ships_owned: Object.values(g.ships || {}).reduce((a, b) => a + (typeof b === 'number' ? b : (b?.count || 0)), 0),
+                credits_total: Math.floor(g.resources?.credits || 0),
+                techs_researched: Object.values(g.technologies || {}).filter(t => t.researched).length,
+                buildings,
+            };
+        }
+
+        function evalDailyObjective(obj) {
+            const counters = dailySave.counters || {};
+            const snapshots = { ...collectDailySnapshots(), ...(dailySave.snapshots || {}) };
+            let current = 0;
+            switch (obj.type) {
+                case 'ships_built': current = counters.ships_built || 0; break;
+                case 'attacks_launched': current = counters.attacks_launched || 0; break;
+                case 'scouts_launched': current = counters.scouts_launched || 0; break;
+                case 'buildings_built': current = counters.buildings_built || 0; break;
+                case 'manual_ack': current = counters.manual_ack ? 1 : 0; break;
+                case 'planets_owned': current = snapshots.planets_owned || 0; break;
+                case 'ships_owned': current = snapshots.ships_owned || 0; break;
+                case 'credits_total': current = snapshots.credits_total || 0; break;
+                case 'techs_researched': current = snapshots.techs_researched || 0; break;
+                default: current = 0;
+            }
+            const target = typeof obj.target === 'number' ? obj.target : 1;
+            return { current: Math.min(current, target), done: current >= target, target };
+        }
+
+        function getDailyMissionStatus(mission) {
+            const slot = dailySave.slots?.[String(mission.slot)] || {};
+            if (slot.claimed) return 'claimed';
+            return mission.objectives.every(o => evalDailyObjective(o).done) ? 'ready' : 'in-progress';
+        }
+
+        function bumpDailyCounter(key, amount) {
+            dailySave = loadDailySave();
+            if (typeof amount === 'boolean') {
+                dailySave.counters[key] = !!(dailySave.counters[key] || amount);
+            } else {
+                dailySave.counters[key] = (dailySave.counters[key] || 0) + (amount || 1);
+            }
+            persistDailySave(dailySave);
+            syncDailyProgressToServer();
+            updateBadge();
+            if (currentTab === 'daily') renderContent('daily');
+        }
+
+        let _dailySyncTimer = null;
+        function syncDailyProgressToServer() {
+            if (!(window.MP && window.MP.token)) return;
+            clearTimeout(_dailySyncTimer);
+            _dailySyncTimer = setTimeout(() => {
+                const race = window.game?.selectedRace?.name;
+                if (!race) return;
+                window.MP.syncDailyMissionProgress({
+                    race,
+                    counters: dailySave.counters,
+                    snapshots: collectDailySnapshots(),
+                }).catch(() => {});
+            }, 400);
+        }
+
+        function ackDailyOrders() {
+            bumpDailyCounter('manual_ack', true);
+            if (window.game?.showNotification) window.game.showNotification('📋 Daily orders confirmed.');
+        }
+
+        async function claimDailyMission(slot) {
+            const cfg = getDailyConfig();
+            if (!cfg || !window.game) return;
+            const mission = cfg.data.find(m => m.slot === Number(slot));
+            if (!mission) return;
+            if (getDailyMissionStatus(mission) !== 'ready') return;
+
+            dailySave = loadDailySave();
+            const payload = {
+                race: window.game.selectedRace?.name,
+                slot: mission.slot,
+                counters: dailySave.counters,
+                snapshots: collectDailySnapshots(),
+                currentHorizonCoins: window.game.horizonCoins,
+            };
+
+            if (window.MP && window.MP.token) {
+                try {
+                    const res = await window.MP.claimDailyMission(payload);
+                    window.game.horizonCoins = res.horizonCoins;
+                    if (!dailySave.slots) dailySave.slots = {};
+                    dailySave.slots[String(mission.slot)] = { claimed: true };
+                    persistDailySave(dailySave);
+                    window.game.updateResources?.();
+                    window.game.saveGameState?.();
+                    if (window.auth?.saveGameState) window.auth.saveGameState();
+                    window.game.showNotification('💎 Claimed ' + res.awarded + ' Horizon Coin' + (res.awarded === 1 ? '' : 's') + '!');
+                    updateBadge();
+                    renderContent(currentTab);
+                    return;
+                } catch (e) {
+                    console.warn('[daily] server claim failed, falling back local:', e.message);
+                }
+            }
+
+            window.game.horizonCoins = (window.game.horizonCoins || 0) + mission.rewardCoins;
+            if (!dailySave.slots) dailySave.slots = {};
+            dailySave.slots[String(mission.slot)] = { claimed: true };
+            persistDailySave(dailySave);
+            window.game.updateResources?.();
+            window.game.saveGameState?.();
+            if (window.auth?.saveGameState) window.auth.saveGameState();
+            window.game.showNotification('💎 Claimed ' + mission.rewardCoins + ' Horizon Coin' + (mission.rewardCoins === 1 ? '' : 's') + '!');
+            updateBadge();
+            renderContent(currentTab);
+        }
+
+        function renderDailyMissionCard(mission) {
+            const status = getDailyMissionStatus(mission);
+            const isClaimed = status === 'claimed';
+            const isReady = status === 'ready';
+            let objHtml = '', doneCount = 0;
+            mission.objectives.forEach(obj => {
+                const ev = evalDailyObjective(obj);
+                if (ev.done) doneCount++;
+                const check = ev.done ? '✓' : '';
+                const progressTxt = ev.target > 1
+                    ? ' <span style="color:rgba(255,255,255,0.3);font-size:11px;">(' + ev.current + ' / ' + ev.target + ')</span>'
+                    : '';
+                objHtml += '<div class="mission-objective ' + (ev.done ? 'done' : '') + '"><div class="mission-objective-check">' + check + '</div><span>' + obj.label + progressTxt + '</span></div>';
+            });
+            const totalObj = mission.objectives.length;
+            const pct = Math.round(doneCount / totalObj * 100);
+            let statusBadge = '', actionBtn = '';
+            if (isClaimed) {
+                statusBadge = '<span class="mission-status-badge completed">✓ Claimed</span>';
+                actionBtn = '<button class="mission-action-btn claimed" disabled>Claimed</button>';
+            } else if (isReady) {
+                statusBadge = '<span class="mission-status-badge in-progress" style="background:rgba(0,255,136,0.15);color:#00ff88;border-color:rgba(0,255,136,0.3);">★ Ready to Claim</span>';
+                actionBtn = '<button class="mission-action-btn claim" onclick="window.missionManager.claimDailyMission(' + mission.slot + ')">💎 Claim ' + mission.rewardCoins + ' Coin' + (mission.rewardCoins === 1 ? '' : 's') + '</button>';
+            } else if (mission.objectives.some(o => o.type === 'manual_ack') && !(dailySave.counters || {}).manual_ack) {
+                statusBadge = '<span class="mission-status-badge in-progress">⚡ In Progress</span>';
+                actionBtn = '<button class="mission-action-btn claim" onclick="window.missionManager.ackDailyOrders()">📋 Complete</button>';
+            } else {
+                statusBadge = '<span class="mission-status-badge in-progress">⚡ In Progress</span>';
+                actionBtn = '<button class="mission-action-btn claimed" disabled>In Progress</button>';
+            }
+            return '<div class="mission-card ' + (isClaimed ? 'completed' : '') + '">' +
+                '<div class="mission-card-header"><div><div class="mission-card-number">' + mission.number + '</div><div class="mission-card-title">' + mission.title + '</div></div>' + statusBadge + '</div>' +
+                '<div class="mission-card-story">' + mission.story + '</div>' +
+                '<div class="mission-objectives">' + objHtml + '</div>' +
+                '<div style="margin-bottom:12px;"><div style="font-size:11px;color:var(--text-secondary);margin-bottom:6px;letter-spacing:1px;text-transform:uppercase;">Rewards</div>' +
+                '<div class="mission-rewards"><span class="mission-reward-badge">💎 ' + mission.rewardLabel + '</span></div></div>' +
+                '<div class="mission-card-footer"><div style="display:flex;align-items:center;gap:10px;flex:1;">' +
+                '<div class="mission-progress-bar"><div class="mission-progress-fill ' + (pct === 100 ? 'complete' : '') + '" style="width:' + pct + '%"></div></div>' +
+                '<div style="font-size:11px;color:var(--text-secondary);white-space:nowrap;">' + doneCount + '/' + totalObj + ' objectives</div></div>' + actionBtn + '</div></div>';
+        }
+
+        function renderDaily() {
+            if (!window.game) return '<div style="padding:40px;text-align:center;color:var(--text-secondary);">Game not loaded.</div>';
+            const race = window.game.selectedRace?.name || '';
+            const cfg = DAILY_RACE_CONFIGS[race];
+            if (!cfg) {
+                return '<div style="padding:60px 40px;text-align:center;"><div style="font-size:48px;margin-bottom:16px;">☀️</div><div style="font-size:18px;font-weight:700;color:#ffd700;margin-bottom:12px;">No Daily Missions</div><div style="color:var(--text-secondary);font-size:14px;">Select a race to unlock today\'s 10 daily missions.</div></div>';
+            }
+            dailySave = loadDailySave();
+            const claimed = cfg.data.filter(m => (dailySave.slots || {})[String(m.slot)]?.claimed).length;
+            const resetsAt = nextUtcMidnightIso();
+            let html = '<div style="margin-bottom:24px;padding:16px 20px;background:linear-gradient(135deg,rgba(255,215,0,0.1),rgba(255,149,0,0.05));border:1px solid rgba(255,215,0,0.25);border-radius:10px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">' +
+                '<div><div style="font-family:\'Orbitron\',sans-serif;font-size:13px;color:' + cfg.color + ';letter-spacing:2px;margin-bottom:4px;">' + cfg.icon + ' ' + race.toUpperCase() + ' — DAILY OPS</div>' +
+                '<div style="font-size:13px;color:var(--text-secondary);">10 missions reset at <strong style="color:#ffd700;">UTC midnight</strong> (' + dailySave.dayKey + '). Slot N pays N Horizon Coins.</div>' +
+                '<div style="font-size:11px;color:var(--text-secondary);margin-top:4px;">Next reset: ' + resetsAt + '</div></div>' +
+                '<div style="text-align:right;"><div style="font-family:\'Orbitron\',sans-serif;font-size:22px;color:#ffd700;">' + claimed + '<span style="font-size:14px;color:var(--text-secondary);"> / 10</span></div>' +
+                '<div style="font-size:11px;color:var(--text-secondary);letter-spacing:1px;">CLAIMED TODAY</div>' +
+                '<div style="font-size:12px;color:#00d9ff;margin-top:4px;">💎 ' + (window.game.horizonCoins || 0).toLocaleString() + ' coins</div></div></div>';
+            cfg.data.forEach(m => { html += renderDailyMissionCard(m); });
+            return html;
+        }
+
+
         // ── Race config map ─────────────────────────────────────────────
         const RACE_CONFIGS = {
             'Terran Empire':     { key: 'terran',   data: TERRAN_STORYLINE,   color: '#00d9ff', motto: 'Ad Astra Per Aspera',    icon: '🌍' },
@@ -36921,7 +37243,9 @@ window.tutorialManager = (() => {
         function renderContent(tab) {
             const el = document.getElementById('missionsContent');
             if (!el) return;
-            el.innerHTML = tab === 'storyline' ? renderStoryline() : renderProgress();
+            if (tab === 'storyline') el.innerHTML = renderStoryline();
+            else if (tab === 'daily') el.innerHTML = renderDaily();
+            else el.innerHTML = renderProgress();
         }
 
         // ── Badge ───────────────────────────────────────────────────────
@@ -36930,8 +37254,11 @@ window.tutorialManager = (() => {
             if (!badge || !window.game) return;
             const race = window.game.selectedRace?.name || '';
             const cfg = RACE_CONFIGS[race];
-            const anyReady = cfg ? cfg.data.some(m => getMissionStatus(m) === 'ready') : false;
-            badge.style.display = anyReady ? 'flex' : 'none';
+            const storyReady = cfg ? cfg.data.some(m => getMissionStatus(m) === 'ready') : false;
+            const dCfg = DAILY_RACE_CONFIGS[race];
+            dailySave = loadDailySave();
+            const dailyReady = dCfg ? dCfg.data.some(m => getDailyMissionStatus(m) === 'ready') : false;
+            badge.style.display = (storyReady || dailyReady) ? 'flex' : 'none';
         }
 
         // ── Panel open / close ──────────────────────────────────────────
@@ -36952,14 +37279,16 @@ window.tutorialManager = (() => {
         function switchTab(tab) {
             currentTab = tab;
             document.querySelectorAll('.missions-tab').forEach(b => b.classList.remove('active'));
-            const tabEl = document.getElementById(tab === 'storyline' ? 'mTabStoryline' : 'mTabProgress');
+            const idMap = { storyline: 'mTabStoryline', daily: 'mTabDaily', progress: 'mTabProgress' };
+            const tabEl = document.getElementById(idMap[tab] || 'mTabStoryline');
             if (tabEl) tabEl.classList.add('active');
             renderContent(tab);
         }
 
         // ── Hook into game events ───────────────────────────────────────
         function hookGameEvents() {
-            if (!window.game) return;
+            if (!window.game || window.game._missionHooksAttached) return;
+            window.game._missionHooksAttached = true;
             const origBuild = window.game.buildShips.bind(window.game);
             window.game.buildShips = function(name) {
                 origBuild(name);
@@ -36967,6 +37296,7 @@ window.tutorialManager = (() => {
                     const qty = (window.game.buildQuantities && window.game.buildQuantities[name]) || 1;
                     saveData._ships_built_total = (saveData._ships_built_total || 0) + qty;
                     persistSave(saveData);
+                    bumpDailyCounter('ships_built', qty);
                     updateBadge();
                 } catch(e) { /* safe fallback */ }
             };
@@ -36975,15 +37305,33 @@ window.tutorialManager = (() => {
                 origAttack(id);
                 saveData._attacks_launched = (saveData._attacks_launched || 0) + 1;
                 persistSave(saveData);
+                bumpDailyCounter('attacks_launched', 1);
                 updateBadge();
             };
+            if (typeof window.game.scoutNewPlanet === 'function') {
+                const origScout = window.game.scoutNewPlanet.bind(window.game);
+                window.game.scoutNewPlanet = function(options) {
+                    const result = origScout(options);
+                    try {
+                        if (result !== false) bumpDailyCounter('scouts_launched', 1);
+                    } catch (e) {}
+                    return result;
+                };
+            }
+            if (typeof window.game.buildBuilding === 'function') {
+                const origBuilding = window.game.buildBuilding.bind(window.game);
+                window.game.buildBuilding = function(buildingName) {
+                    origBuilding(buildingName);
+                    try { bumpDailyCounter('buildings_built', 1); } catch (e) {}
+                };
+            }
             setInterval(updateBadge, 10000);
             updateBadge();
         }
 
         setTimeout(() => { hookGameEvents(); updateBadge(); }, 3000);
 
-        return { openPanel, closePanel, switchTab, claimMission, updateBadge };
+        return { openPanel, closePanel, switchTab, claimMission, claimDailyMission, ackDailyOrders, updateBadge, bumpDailyCounter };
     })();
     </script>
 

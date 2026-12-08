@@ -111,3 +111,19 @@ CREATE TABLE IF NOT EXISTS paypal_intents (
 );
 CREATE INDEX IF NOT EXISTS idx_paypal_intents_player ON paypal_intents(player_id);
 CREATE INDEX IF NOT EXISTS idx_paypal_intents_status ON paypal_intents(status);
+
+-- Daily missions: 10 slots per race per UTC calendar day.
+-- Reward Horizon Coins = slot number (1→1 … 10→10), claimable once per day.
+-- Reset convention: UTC midnight (day_key = YYYY-MM-DD in UTC).
+CREATE TABLE IF NOT EXISTS daily_missions (
+    player_id   UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    day_key     TEXT NOT NULL,
+    race        TEXT NOT NULL,
+    counters    JSONB NOT NULL DEFAULT '{}'::jsonb,
+    snapshots   JSONB NOT NULL DEFAULT '{}'::jsonb,
+    slots       JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (player_id, day_key)
+);
+CREATE INDEX IF NOT EXISTS idx_daily_missions_day ON daily_missions(day_key);

@@ -16,6 +16,7 @@ const chatRoutes = require('./src/routes/chat');
 const economyRoutes = require('./src/routes/economy');
 const paypalRoutes = require('./src/routes/paypal');
 const adminRoutes = require('./src/routes/admin');
+const dailyMissionRoutes = require('./src/routes/dailyMissions');
 const { createHub, broadcastGalaxy } = require('./src/ws/hub');
 
 const app = express();
@@ -59,6 +60,7 @@ app.use('/api', chatRoutes);
 app.use('/api', economyRoutes);
 app.use('/api', paypalRoutes);
 app.use('/api', adminRoutes);
+app.use('/api', dailyMissionRoutes);
 
 // Serve the game client (index.html, assets/, ship art, music, etc.) from this
 // same app/process/port — one Heroku deploy serves both the game and the API,
