@@ -16,15 +16,24 @@ DUMP_SQL="${OUT_DIR}/${APP_SLUG}-${STAMP}.sql"
 DUMP_GZ="${DUMP_SQL}.gz"
 META="${OUT_DIR}/${APP_SLUG}-${STAMP}.meta.json"
 
+# Heroku Postgres rejects non-SSL clients. The config var often has no sslmode.
+DUMP_URL="$DATABASE_URL"
+if [[ "$DUMP_URL" != *sslmode=* ]]; then
+  if [[ "$DUMP_URL" == *\?* ]]; then
+    DUMP_URL="${DUMP_URL}&sslmode=require"
+  else
+    DUMP_URL="${DUMP_URL}?sslmode=require"
+  fi
+fi
+
 echo "Creating pg_dump → ${DUMP_GZ}"
-# Prefer SSL for Heroku; ignore missing optional tables quietly via plain SQL dump
 pg_dump \
   --no-owner \
   --no-acl \
   --clean \
   --if-exists \
   --format=plain \
-  "$DATABASE_URL" > "$DUMP_SQL"
+  "$DUMP_URL" > "$DUMP_SQL"
 
 gzip -9 "$DUMP_SQL"
 
