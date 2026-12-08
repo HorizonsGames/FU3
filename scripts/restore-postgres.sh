@@ -17,8 +17,17 @@ if [[ -z "$DUMP_PATH" || ! -f "$DUMP_PATH" ]]; then
   exit 1
 fi
 
+RESTORE_URL="$DATABASE_URL"
+if [[ "$RESTORE_URL" != *sslmode=* ]]; then
+  if [[ "$RESTORE_URL" == *\?* ]]; then
+    RESTORE_URL="${RESTORE_URL}&sslmode=require"
+  else
+    RESTORE_URL="${RESTORE_URL}?sslmode=require"
+  fi
+fi
+
 echo "Restoring ${DUMP_PATH} into DATABASE_URL…"
-gunzip -c "$DUMP_PATH" | psql "$DATABASE_URL" --set ON_ERROR_STOP=1 -v ON_ERROR_STOP=1
+gunzip -c "$DUMP_PATH" | psql "$RESTORE_URL" --set ON_ERROR_STOP=1 -v ON_ERROR_STOP=1
 
 echo "Restore finished."
 
