@@ -39,6 +39,7 @@ const marketRoutes = require('./src/routes/market');
 const chatRoutes = require('./src/routes/chat');
 const economyRoutes = require('./src/routes/economy');
 const paypalRoutes = require('./src/routes/paypal');
+const dailyMissionRoutes = require('./src/routes/dailyMissions');
 const { createHub, broadcastGalaxy } = require('./src/ws/hub');
 
 process.env.ULTIMATE_CRAFT_MS = '50'; // short forge for smoke tests
@@ -65,6 +66,7 @@ async function main() {
     app.use('/api', economyRoutes);
     app.use('/api/paypal/ipn', express.urlencoded({ extended: false }));
     app.use('/api', paypalRoutes);
+    app.use('/api', dailyMissionRoutes);
     const server = http.createServer(app);
     createHub(server);
     ultimate.setBroadcastGalaxy(broadcastGalaxy);
@@ -357,6 +359,41 @@ async function main() {
         body: JSON.stringify({ amount: 100 }),
     });
     check('damaging a defeated boss is rejected (409)', dmgAfterDefeat.status === 409);
+
+    // ── daily missions (UTC day; slot N → N Horizon Coins, once) ──
+    const dailyList = await fetch(`${base}/api/daily-missions?race=Terran%20Empire`, {
+        headers: { Authorization: `Bearer ${login1.token}` },
+    }).then(r => r.json());
+    check('daily missions returns 10 slots', dailyList.missions?.length === 10);
+    check('daily mission #10 rewards 10 coins', dailyList.missions?.[9]?.rewardCoins === 10);
+    check('daily missions timezone is UTC', dailyList.timezone === 'UTC');
+
+    const hcBeforeDaily = Number(dailyList.horizonCoins);
+    const dailyAck = await fetch(`${base}/api/daily-missions/claim`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${login1.token}` },
+        body: JSON.stringify({
+            race: 'Terran Empire',
+            slot: 1,
+            counters: { manual_ack: true },
+        }),
+    }).then(async (r) => ({ status: r.status, body: await r.json() }));
+    check('claim daily #1 awards 1 coin', dailyAck.status === 200 && dailyAck.body.awarded === 1);
+    check('horizon coins increased after daily claim', dailyAck.body.horizonCoins === hcBeforeDaily + 1);
+
+    const dailyAckAgain = await fetch(`${base}/api/daily-missions/claim`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${login1.token}` },
+        body: JSON.stringify({ race: 'Terran Empire', slot: 1, counters: { manual_ack: true } }),
+    });
+    check('second daily claim same day rejected (409)', dailyAckAgain.status === 409);
+
+    const dailyIncomplete = await fetch(`${base}/api/daily-missions/claim`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${login1.token}` },
+        body: JSON.stringify({ race: 'Terran Empire', slot: 3 }),
+    });
+    check('daily claim without progress rejected (400)', dailyIncomplete.status === 400);
 
     // ── rate limiting (login is limited to 8 attempts/15min per username) ──
     let rateLimited = false;

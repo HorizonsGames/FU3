@@ -214,6 +214,19 @@ class MPClient {
     async damageBoss(bossId, amount) {
         return this._post(`/api/bosses/${bossId}/damage`, { amount });
     }
+    // ── REST: daily missions (UTC midnight reset; slot N → N Horizon Coins) ──
+    async getDailyMissions(race) {
+        const qs = race ? `?race=${encodeURIComponent(race)}` : '';
+        return this._get(`/api/daily-missions${qs}`);
+    }
+
+    async syncDailyMissionProgress(payload) {
+        return this._post('/api/daily-missions/progress', payload);
+    }
+
+    async claimDailyMission(payload) {
+        return this._post('/api/daily-missions/claim', payload);
+    }
 
     // ── REST: Ultimate Weapon (galaxy wipe) ───────────────────────────
     async startUltimateCraft({ empireName, baselinePlanets, baselineFleet } = {}) {
